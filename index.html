@@ -187,6 +187,12 @@ body:not([data-ready]) .needs{opacity:.4;pointer-events:none}
   <footer>
     <button id="reset" class="needs">Reset semua tanda</button>
     <details>
+      <summary>Pengaturan jeda</summary>
+      <label for="comp">Kompensasi jeda: <span id="compv"></span> ms</label><br>
+      <input type="range" id="comp" min="0" max="300" step="10" style="width:100%;min-height:44px">
+      <p style="margin:0 0 8px">Saat menekan jeda, posisi mundur sedikit supaya berhenti tepat di titik yang kamu dengar. Naikkan jika masih terlalu maju.</p>
+    </details>
+    <details>
       <summary>Pintasan keyboard</summary>
       <dl>
         <dt>Spasi</dt><dd>Putar / jeda</dd>
@@ -212,6 +218,26 @@ const PAD = 28, CH = 164, WAVE_BOTTOM = 134, MID = 65, MAXH = 58;
 const S = { dur:0, peaks:null, bps:100, off:0, pps:1, minPps:1, marks:[], sel:null, stopAt:null, name:'', key:'', userAt:0, fmtMode:'list' };
 let uid = 1, objUrl = null, pending = false, segIdx = -1;
 const chipEls = new Map();
+
+
+/* ---------- jam pemutaran: halus dan stabil saat jeda ---------- */
+const rawT = () => audio.currentTime;
+let clk = { last:null, t:0, w:0 }, disp = 0;
+S.comp = 80;
+try { const c = parseInt(localStorage.getItem('ptm:comp'), 10); if (c >= 0 && c <= 300) S.comp = c; } catch (e) {}
+function curT(){
+  const ct = rawT();
+  if (audio.paused) { disp = ct; clk.last = null; return ct; }
+  const now = performance.now();
+  if (ct !== clk.last) { clk.last = ct; clk.t = ct; clk.w = now; }
+  const est = clk.t + (now - clk.w) / 1000 * audio.playbackRate;
+  if (Math.abs(est - disp) > 0.25 || est > disp) disp = est;
+  return Math.min(disp, S.dur || disp);
+}
+function pauseNow(){
+  const t = Math.max(0, curT() - S.comp / 1000);
+  audio.pause(); audio.currentTime = t; disp = t; clk.last = null; schedule();
+}
 
 /* ---------- waktu ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -271,7 +297,7 @@ function loadSaved(){
 const getSel = () => S.marks.find(m => m.id === S.sel);
 function addMark(type){
   if (!S.dur) return;
-  const t = snap(audio.currentTime);
+  const t = snap(curT());
   if (type === 'cut' && (t <= 0.04 || t >= S.dur - 0.04)) { toast('Awal dan akhir audio sudah otomatis'); return; }
   if (S.marks.some(m => m.type === type && Math.abs(m.t - t) < 0.05)) { toast('Sudah ada tanda di titik ini'); return; }
   const m = { id:uid++, type, t };
@@ -391,8 +417,8 @@ function render(){
     ctx.fillText('Pilih audio untuk mulai', cw / 2, MID + 5); return;
   }
   // stop otomatis di akhir segmen
-  if (S.stopAt != null && audio.currentTime >= S.stopAt) { audio.pause(); audio.currentTime = S.stopAt; S.stopAt = null; }
-  let cur = audio.currentTime;
+  if (S.stopAt != null && rawT() >= S.stopAt) { audio.pause(); audio.currentTime = S.stopAt; S.stopAt = null; }
+  let cur = curT();
   clampView();
   if (!audio.paused && performance.now() - S.userAt > 2500) {
     const vd = (cw - 2 * PAD) / S.pps;
@@ -474,17 +500,17 @@ function render(){
 function seekUser(t){ S.stopAt = null; audio.currentTime = Math.min(Math.max(0, t), S.dur); schedule(); }
 function togglePlay(){
   if (!S.dur) return;
-  if (audio.paused) { S.stopAt = null; audio.play().catch(() => toast('Tidak bisa memutar file ini')); } else audio.pause();
+  if (audio.paused) { S.stopAt = null; audio.play().catch(() => toast('Tidak bisa memutar file ini')); } else pauseNow();
   schedule();
 }
 function jump(dir){
-  const pts = [...new Set([0, S.dur, ...S.marks.map(m => m.t)])].sort((a, b) => a - b), c = audio.currentTime;
+  const pts = [...new Set([0, S.dur, ...S.marks.map(m => m.t)])].sort((a, b) => a - b), c = curT();
   const t = dir < 0 ? [...pts].reverse().find(p => p < c - 0.5) : pts.find(p => p > c + 0.05);
   seekUser(t == null ? (dir < 0 ? 0 : S.dur) : t);
 }
 function zoomBy(f){
   updMin();
-  const cur = audio.currentTime, vd = (wrap.clientWidth - 2 * PAD) / S.pps;
+  const cur = curT(), vd = (wrap.clientWidth - 2 * PAD) / S.pps;
   const anchor = (cur >= S.off && cur <= S.off + vd) ? cur : S.off + vd / 2;
   const rel = xOfT(anchor) - PAD;
   S.pps = clampPps(S.pps * f); S.off = anchor - rel / S.pps; S.userAt = performance.now(); schedule();
@@ -584,8 +610,8 @@ function computePeaks(buf){
 $('#play').onclick = togglePlay;
 $('#prev').onclick = () => jump(-1);
 $('#next').onclick = () => jump(1);
-$('#back').onclick = () => seekUser(audio.currentTime - 5);
-$('#fwd').onclick = () => seekUser(audio.currentTime + 5);
+$('#back').onclick = () => seekUser(curT() - 5);
+$('#fwd').onclick = () => seekUser(curT() + 5);
 $('#addCut').onclick = () => addMark('cut');
 $('#addCue').onclick = () => addMark('cue');
 $('#zIn').onclick = () => zoomBy(1.6);
@@ -596,7 +622,7 @@ $('#reset').onclick = () => {
   if (confirm('Hapus semua titik potong dan titik lompat?')) { S.marks = []; S.sel = null; save(); renderSegments(); schedule(); }
 };
 $('#edDel').onclick = () => { const m = getSel(); if (m) removeMark(m.id); };
-$('#edHere').onclick = () => { const m = getSel(); if (m) setMarkTime(m, audio.currentTime); };
+$('#edHere').onclick = () => { const m = getSel(); if (m) setMarkTime(m, curT()); };
 $('#edPlay').onclick = () => { const m = getSel(); if (m) { seekUser(m.t); audio.play().catch(() => {}); schedule(); } };
 document.querySelectorAll('.nudge button').forEach(b => b.onclick = () => { const m = getSel(); if (m) setMarkTime(m, m.t + parseFloat(b.dataset.d)); });
 $('#edTime').addEventListener('change', e => {
@@ -624,14 +650,20 @@ document.addEventListener('keydown', e => {
   if (k === ' ' && tag !== 'BUTTON') { e.preventDefault(); togglePlay(); }
   else if (k === 'm' || k === 'M') addMark('cut');
   else if (k === 'c' || k === 'C') addMark('cue');
-  else if (k === 'ArrowLeft') { e.preventDefault(); seekUser(audio.currentTime - (e.shiftKey ? 1 : 5)); }
-  else if (k === 'ArrowRight') { e.preventDefault(); seekUser(audio.currentTime + (e.shiftKey ? 1 : 5)); }
+  else if (k === 'ArrowLeft') { e.preventDefault(); seekUser(curT() - (e.shiftKey ? 1 : 5)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); seekUser(curT() + (e.shiftKey ? 1 : 5)); }
   else if (k === '+' || k === '=') zoomBy(1.6);
   else if (k === '-') zoomBy(1 / 1.6);
   else if (k === 'Delete' || k === 'Backspace') { const m = getSel(); if (m) removeMark(m.id); }
 });
 
 ['play', 'pause', 'seeked', 'timeupdate', 'ended'].forEach(ev => audio.addEventListener(ev, schedule));
+['play', 'seeked'].forEach(ev => audio.addEventListener(ev, () => { clk.last = null; disp = rawT(); }));
+$('#comp').value = S.comp; $('#compv').textContent = S.comp;
+$('#comp').addEventListener('input', e => {
+  S.comp = +e.target.value; $('#compv').textContent = S.comp;
+  try { localStorage.setItem('ptm:comp', S.comp); } catch (_) {}
+});
 new ResizeObserver(schedule).observe(wrap);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
 schedule();
