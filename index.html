@@ -220,24 +220,69 @@ let uid = 1, objUrl = null, pending = false, segIdx = -1;
 const chipEls = new Map();
 
 
-/* ---------- jam pemutaran: halus dan stabil saat jeda ---------- */
-const rawT = () => audio.currentTime;
-let clk = { last:null, t:0, w:0 }, disp = 0;
+/* ---------- mesin pemutaran ----------
+   Mode utama: Web Audio (audio sudah didekode, posisi dan seek presisi sampai sampel).
+   Cadangan: elemen <audio> untuk file yang terlalu panjang untuk didekode di memori. */
 S.comp = 80;
 try { const c = parseInt(localStorage.getItem('ptm:comp'), 10); if (c >= 0 && c <= 300) S.comp = c; } catch (e) {}
-function curT(){
-  const ct = rawT();
-  if (audio.paused) { disp = ct; clk.last = null; return ct; }
-  const now = performance.now();
-  if (ct !== clk.last) { clk.last = ct; clk.t = ct; clk.w = now; }
-  const est = clk.t + (now - clk.w) / 1000 * audio.playbackRate;
-  if (Math.abs(est - disp) > 0.25 || est > disp) disp = est;
-  return Math.min(disp, S.dur || disp);
-}
-function pauseNow(){
-  const t = Math.max(0, curT() - S.comp / 1000);
-  audio.pause(); audio.currentTime = t; disp = t; clk.last = null; schedule();
-}
+const P = (() => {
+  const E = { ctx:null, buf:null, src:null, pos:0, t0:0, on:false, web:false };
+  let clk = { last:null, t:0, w:0 }, disp = 0;
+  const lat = () => (E.ctx && E.ctx.outputLatency) || 0;
+  const clamp = t => Math.min(Math.max(0, t), S.dur || t);
+  function stopSrc(){ if (E.src) { E.src.onended = null; try { E.src.stop(); } catch (e) {} E.src.disconnect(); E.src = null; } }
+  function webTime(){ return E.on ? clamp(E.pos + Math.max(0, E.ctx.currentTime - E.t0 - lat())) : E.pos; }
+  function webStart(a, len){
+    stopSrc();
+    const src = E.ctx.createBufferSource(); src.buffer = E.buf; src.connect(E.ctx.destination);
+    const endPos = len == null ? E.buf.duration : a + len;
+    src.onended = () => { if (E.src !== src) return; E.src = null; E.on = false; E.pos = clamp(endPos); schedule(); };
+    if (len == null) src.start(0, a); else src.start(0, a, len);
+    E.src = src; E.pos = a; E.t0 = E.ctx.currentTime; E.on = true;
+  }
+  function elTime(){
+    const ct = audio.currentTime;
+    if (audio.paused) { disp = ct; clk.last = null; return ct; }
+    const now = performance.now();
+    if (ct !== clk.last) { clk.last = ct; clk.t = ct; clk.w = now; }
+    const est = clk.t + (now - clk.w) / 1000;
+    if (Math.abs(est - disp) > 0.25 || est > disp) disp = est;
+    return Math.min(disp, S.dur || disp);
+  }
+  audio.addEventListener('play', () => { clk.last = null; disp = audio.currentTime; });
+  audio.addEventListener('seeked', () => { clk.last = null; disp = audio.currentTime; });
+  return {
+    isWeb: () => E.web,
+    ctx(){ if (!E.ctx) E.ctx = new (window.AudioContext || window.webkitAudioContext)(); return E.ctx; },
+    reset(){ stopSrc(); E.on = false; E.web = false; E.buf = null; E.pos = 0; audio.pause(); },
+    useBuffer(buf){
+      const t = E.web ? webTime() : audio.currentTime, was = !audio.paused;
+      audio.pause(); E.buf = buf; E.web = true; E.pos = clamp(t); E.on = false;
+      if (was) { E.ctx.resume(); webStart(E.pos); }
+    },
+    time: () => E.web ? webTime() : elTime(),
+    paused: () => E.web ? !E.on : audio.paused,
+    play(){
+      if (E.web) { E.ctx.resume(); if (E.pos >= S.dur - 0.05) E.pos = 0; webStart(E.pos); return Promise.resolve(); }
+      return audio.play();
+    },
+    pause(){
+      const t = Math.max(0, this.time() - S.comp / 1000);
+      if (E.web) { stopSrc(); E.on = false; E.pos = t; }
+      else { audio.pause(); audio.currentTime = t; disp = t; clk.last = null; }
+    },
+    seek(t){
+      t = clamp(t);
+      if (E.web) { if (E.on) webStart(t); else E.pos = t; }
+      else audio.currentTime = t;
+    },
+    playSeg(a, b){
+      if (E.web) { E.ctx.resume(); webStart(a, b - a); }
+      else { audio.currentTime = a; S.stopAt = b; return audio.play(); }
+    }
+  };
+})();
+const curT = () => P.time();
 
 /* ---------- waktu ---------- */
 const pad = n => String(n).padStart(2, '0');
@@ -279,7 +324,7 @@ function clampView(){
 }
 function schedule(){
   if (pending) return; pending = true;
-  requestAnimationFrame(() => { pending = false; render(); if (!audio.paused) schedule(); });
+  requestAnimationFrame(() => { pending = false; render(); if (!P.paused()) schedule(); });
 }
 
 /* ---------- tanda ---------- */
@@ -339,8 +384,8 @@ function renderSegments(){
 }
 function playSegment(i){
   const s = segs()[i]; if (!s) return;
-  audio.currentTime = s.a; S.stopAt = s.b;
-  audio.play().catch(() => {});
+  S.stopAt = null;
+  const pr = P.playSeg(s.a, s.b); if (pr) pr.catch(() => {});
   S.userAt = 0;
   const vd = (wrap.clientWidth - 2 * PAD) / S.pps;
   if (s.a < S.off || s.a > S.off + vd) { S.off = Math.max(0, s.a - vd * 0.1); }
@@ -417,10 +462,10 @@ function render(){
     ctx.fillText('Pilih audio untuk mulai', cw / 2, MID + 5); return;
   }
   // stop otomatis di akhir segmen
-  if (S.stopAt != null && rawT() >= S.stopAt) { audio.pause(); audio.currentTime = S.stopAt; S.stopAt = null; }
+  if (S.stopAt != null && !P.isWeb() && audio.currentTime >= S.stopAt) { audio.pause(); audio.currentTime = S.stopAt; S.stopAt = null; }
   let cur = curT();
   clampView();
-  if (!audio.paused && performance.now() - S.userAt > 2500) {
+  if (!P.paused() && performance.now() - S.userAt > 2500) {
     const vd = (cw - 2 * PAD) / S.pps;
     if (cur < S.off || cur > S.off + vd * 0.92) { S.off = Math.max(0, cur - vd * 0.1); clampView(); }
   }
@@ -477,7 +522,7 @@ function render(){
   $('#cur').textContent = fmt(cur, true);
   $('#tot').textContent = '/ ' + fmt(S.dur);
   // ikon putar
-  const playing = !audio.paused;
+  const playing = !P.paused();
   $('#icoPlay').hidden = playing; $('#icoPause').hidden = !playing;
   $('#play').setAttribute('aria-label', playing ? 'Jeda' : 'Putar');
   // editor
@@ -497,10 +542,10 @@ function render(){
 }
 
 /* ---------- pemutaran ---------- */
-function seekUser(t){ S.stopAt = null; audio.currentTime = Math.min(Math.max(0, t), S.dur); schedule(); }
+function seekUser(t){ S.stopAt = null; P.seek(t); schedule(); }
 function togglePlay(){
   if (!S.dur) return;
-  if (audio.paused) { S.stopAt = null; audio.play().catch(() => toast('Tidak bisa memutar file ini')); } else pauseNow();
+  if (P.paused()) { S.stopAt = null; P.play().catch(() => toast('Tidak bisa memutar file ini')); } else P.pause();
   schedule();
 }
 function jump(dir){
@@ -562,7 +607,7 @@ cv.addEventListener('wheel', e => {
 /* ---------- muat file ---------- */
 $('#file').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
-  audio.pause(); if (objUrl) URL.revokeObjectURL(objUrl);
+  P.reset(); if (objUrl) URL.revokeObjectURL(objUrl);
   objUrl = URL.createObjectURL(f);
   S.dur = 0; S.peaks = null; S.marks = []; S.sel = null; S.stopAt = null; S.name = f.name; S.off = 0;
   document.body.removeAttribute('data-ready');
@@ -580,12 +625,12 @@ $('#file').addEventListener('change', async e => {
   $('#meta').textContent = base + '. Membaca gelombang…';
   renderSegments(); schedule();
   try {
-    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    const ac = P.ctx();
     const ab = await f.arrayBuffer();
     const buf = await new Promise((res, rej) => ac.decodeAudioData(ab, res, rej));
-    ac.close && ac.close();
     computePeaks(buf);
-    $('#meta').textContent = base;
+    if (buf.length * buf.numberOfChannels * 4 <= 300e6) { P.useBuffer(buf); $('#meta').textContent = base; }
+    else $('#meta').textContent = base + '. File panjang: memakai pemutar biasa, posisi jeda bisa kurang presisi.';
   } catch (err) {
     $('#meta').textContent = base + '. Gelombang tidak tersedia (file terlalu besar atau format tidak didukung), tanda tetap bisa dipakai.';
   }
@@ -623,7 +668,7 @@ $('#reset').onclick = () => {
 };
 $('#edDel').onclick = () => { const m = getSel(); if (m) removeMark(m.id); };
 $('#edHere').onclick = () => { const m = getSel(); if (m) setMarkTime(m, curT()); };
-$('#edPlay').onclick = () => { const m = getSel(); if (m) { seekUser(m.t); audio.play().catch(() => {}); schedule(); } };
+$('#edPlay').onclick = () => { const m = getSel(); if (m) { seekUser(m.t); P.play().catch(() => {}); schedule(); } };
 document.querySelectorAll('.nudge button').forEach(b => b.onclick = () => { const m = getSel(); if (m) setMarkTime(m, m.t + parseFloat(b.dataset.d)); });
 $('#edTime').addEventListener('change', e => {
   const m = getSel(); if (!m) return;
@@ -658,7 +703,6 @@ document.addEventListener('keydown', e => {
 });
 
 ['play', 'pause', 'seeked', 'timeupdate', 'ended'].forEach(ev => audio.addEventListener(ev, schedule));
-['play', 'seeked'].forEach(ev => audio.addEventListener(ev, () => { clk.last = null; disp = rawT(); }));
 $('#comp').value = S.comp; $('#compv').textContent = S.comp;
 $('#comp').addEventListener('input', e => {
   S.comp = +e.target.value; $('#compv').textContent = S.comp;
