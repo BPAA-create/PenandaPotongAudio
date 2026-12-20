@@ -291,9 +291,14 @@ function fmt(t, tenths){
   const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
   return (S.dur >= 3600 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s) + ((ds || tenths) ? '.' + ds : '');
 }
+function fmt2(t){
+  const T = Math.round(Math.max(0, t) * 100), cs = T % 100, sec = Math.floor(T / 100);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), sc = sec % 60;
+  return (S.dur >= 3600 ? pad(h) + ':' : '') + pad(m) + ':' + pad(sc) + '.' + pad(cs);
+}
 function fmtH(t){
-  const T = Math.round(Math.max(0, t) * 10), ds = T % 10, sec = Math.floor(T / 10);
-  return pad(Math.floor(sec / 3600)) + ':' + pad(Math.floor(sec % 3600 / 60)) + ':' + pad(sec % 60) + (ds ? '.' + ds : '');
+  const T = Math.round(Math.max(0, t) * 100), cs = T % 100, sec = Math.floor(T / 100);
+  return pad(Math.floor(sec / 3600)) + ':' + pad(Math.floor(sec % 3600 / 60)) + ':' + pad(sec % 60) + '.' + pad(cs);
 }
 function parseTime(str){
   str = String(str).trim().replace(',', '.');
@@ -374,8 +379,8 @@ function renderSegments(){
   sg.forEach((s, i) => {
     const li = document.createElement('li'), b = document.createElement('button');
     b.dataset.i = i;
-    const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + fmt(s.a) + ' - ' + fmt(s.b);
-    const d = document.createElement('span'); d.className = 'dur'; d.textContent = 'durasi ' + fmt(s.b - s.a);
+    const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + fmt2(s.a) + ' - ' + fmt2(s.b);
+    const d = document.createElement('span'); d.className = 'dur'; d.textContent = 'durasi ' + fmt2(s.b - s.a);
     b.append(l, d); li.appendChild(b); list.appendChild(li);
   });
   $('#empty').hidden = sg.length > 0;
@@ -395,7 +400,7 @@ function playSegment(i){
 /* ---------- salin ---------- */
 function buildText(){
   const sg = segs(); if (!sg.length) return '';
-  if (S.fmtMode === 'list') return sg.map((s, i) => (i + 1) + '. ' + fmt(s.a) + ' - ' + fmt(s.b)).join('\n');
+  if (S.fmtMode === 'list') return sg.map((s, i) => (i + 1) + '. ' + fmt2(s.a) + ' - ' + fmt2(s.b)).join('\n');
   const ext = (S.name.match(/\.[^.]+$/) || ['.mp3'])[0], base = S.name.replace(/\.[^.]+$/, '');
   const q = x => '"' + x.replace(/"/g, '\\"') + '"';
   return sg.map((s, i) =>
@@ -445,7 +450,7 @@ function syncChips(cw){
     const x = xOfT(m.t);
     el.style.display = (x < -40 || x > cw + 40) ? 'none' : '';
     el.style.left = x + 'px';
-    el.textContent = fmt(m.t);
+    el.textContent = fmt2(m.t);
     el.classList.toggle('sel', m.id === S.sel);
   }
 }
@@ -519,8 +524,8 @@ function render(){
   syncChips(cw);
 
   // teks waktu
-  $('#cur').textContent = fmt(cur, true);
-  $('#tot').textContent = '/ ' + fmt(S.dur);
+  $('#cur').textContent = fmt2(cur);
+  $('#tot').textContent = '/ ' + fmt2(S.dur);
   // ikon putar
   const playing = !P.paused();
   $('#icoPlay').hidden = playing; $('#icoPause').hidden = !playing;
@@ -530,7 +535,7 @@ function render(){
   ed.hidden = !m;
   if (m) {
     $('#edType').textContent = m.type === 'cut' ? 'Titik potong' : 'Titik lompat';
-    if (document.activeElement !== $('#edTime')) $('#edTime').value = fmt(m.t, true);
+    if (document.activeElement !== $('#edTime')) $('#edTime').value = fmt2(m.t);
   }
   // segmen aktif
   const sg = segs(); let idx = -1;
@@ -621,7 +626,7 @@ $('#file').addEventListener('change', async e => {
   loadSaved();
   S.pps = 0; updMin(); S.pps = S.minPps; S.off = 0;
   document.body.dataset.ready = '1';
-  const base = f.name + ' — durasi ' + fmt(S.dur);
+  const base = f.name + ' — durasi ' + fmt2(S.dur);
   $('#meta').textContent = base + '. Membaca gelombang…';
   renderSegments(); schedule();
   try {
@@ -673,8 +678,8 @@ document.querySelectorAll('.nudge button').forEach(b => b.onclick = () => { cons
 $('#edTime').addEventListener('change', e => {
   const m = getSel(); if (!m) return;
   const t = parseTime(e.target.value);
-  if (isNaN(t)) { toast('Format waktu: mm:ss atau mm:ss.d'); e.target.value = fmt(m.t, true); return; }
-  setMarkTime(m, t); e.target.value = fmt(m.t, true);
+  if (isNaN(t)) { toast('Format waktu: mm:ss atau mm:ss.dd'); e.target.value = fmt2(m.t); return; }
+  setMarkTime(m, t); e.target.value = fmt2(m.t);
 });
 $('#edTime').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) playSegment(+b.dataset.i); });
