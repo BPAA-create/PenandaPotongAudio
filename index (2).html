@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Penanda Potong Audio</title>
+<link rel="icon" href="data:,">
+<style>
+:root{
+  --bg:#F2F3F0; --surface:#FFFFFF; --ink:#15181B; --muted:#66707A; --line:#D8DBD5;
+  --cut:#D92D27; --cut-ink:#FFFFFF; --r:8px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#111315; --surface:#1A1D20; --ink:#ECEEEF; --muted:#8D959D; --line:#2B3035; --cut:#FF5A52; --cut-ink:#17100F; }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));
+}
+main{max-width:760px;margin:0 auto;display:grid;gap:16px}
+h1{font-size:1.125rem;margin:0;font-weight:650}
+h2{font-size:1rem;margin:0 0 8px;font-weight:650}
+.muted{color:var(--muted)}
+.num{font-variant-numeric:tabular-nums}
+button,.filebtn{
+  font:inherit; min-height:44px; padding:0 14px; border:1px solid var(--line);
+  background:var(--surface); color:var(--ink); border-radius:var(--r); cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  -webkit-tap-highlight-color:transparent;
+}
+button:focus-visible,.filebtn:focus-within,input:focus-visible,summary:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+button:active{transform:translateY(1px)}
+button.primary{background:var(--cut);border-color:var(--cut);color:var(--cut-ink);font-weight:600}
+button[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+.filebtn input{position:absolute;opacity:0;width:1px;height:1px}
+.filebtn{position:relative;font-weight:600}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#meta{margin:0;font-size:.9rem;overflow-wrap:anywhere}
+
+.stage{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:8px 0 10px;overflow:hidden}
+.strip{position:relative;height:72px;overflow:hidden;touch-action:none}
+.chip{
+  position:absolute;transform:translateX(-50%);height:30px;min-width:54px;padding:0 8px;
+  display:flex;align-items:center;justify-content:center;border-radius:6px;
+  font-size:.8125rem;font-weight:650;font-variant-numeric:tabular-nums;
+  cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;white-space:nowrap;
+}
+.chip:active{cursor:grabbing}
+.chip::after{content:"";position:absolute;left:50%;top:100%;width:2px;background:inherit;transform:translateX(-50%);pointer-events:none}
+.chip.cut{top:4px;background:var(--cut);color:var(--cut-ink)}
+.chip.cut::after{height:38px}
+.chip.cue{top:38px;background:var(--ink);color:var(--surface)}
+.chip.cue::after{height:4px}
+.chip.sel{outline:2px solid var(--ink);outline-offset:2px;z-index:2}
+.wrap{position:relative;width:100%}
+#cv{display:block;width:100%;height:164px;touch-action:none;cursor:crosshair}
+.legend{display:flex;gap:16px;margin:2px 14px 0;font-size:.8125rem;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.sw{width:14px;height:0;border-top:3px solid var(--cut)}
+.sw.cue{border-top:3px dashed var(--ink)}
+
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.time{font-size:2rem;font-weight:650;line-height:1.1;font-variant-numeric:tabular-nums}
+.time small{font-size:1rem;font-weight:500;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.transport{display:flex;gap:8px;justify-content:center;align-items:center}
+.transport button{min-width:52px}
+#play{min-width:76px;min-height:56px;background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.adds{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.adds button{min-height:52px}
+svg{width:22px;height:22px;fill:currentColor;flex:none}
+
+#ed{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px;display:grid;gap:10px}
+#ed .head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#ed label{font-weight:600}
+#edTime{
+  font:inherit;font-variant-numeric:tabular-nums;width:9.5em;min-height:44px;padding:0 10px;
+  border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);
+}
+.nudge{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.nudge button{padding:0}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+ol button{width:100%;justify-content:space-between;text-align:left;font-variant-numeric:tabular-nums;border-color:transparent;background:transparent}
+ol button.on{background:var(--bg);border-color:var(--line);font-weight:650}
+ol .dur{color:var(--muted);font-weight:400;font-size:.875rem}
+#empty{margin:0}
+.copy{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center}
+.seg{display:flex;gap:0}
+.seg button:first-child{border-radius:var(--r) 0 0 var(--r)}
+.seg button:last-child{border-radius:0 var(--r) var(--r) 0;margin-left:-1px}
+.copy .grow{flex:1;min-width:140px}
+footer{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;justify-content:space-between}
+details{font-size:.875rem;color:var(--muted)}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0 0 8px}
+dt{font-weight:650;color:var(--ink)}
+dd{margin:0}
+#toast{
+  position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
+  background:var(--ink);color:var(--surface);padding:10px 16px;border-radius:var(--r);
+  opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;max-width:90vw;text-align:center;font-size:.9rem;z-index:10
+}
+#toast.show{opacity:1;transform:translateX(-50%)}
+body:not([data-ready]) .needs{opacity:.4;pointer-events:none}
+@media (prefers-reduced-motion: reduce){ #toast{transition:none} }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Penanda potong audio</h1>
+    <label class="filebtn"><input type="file" id="file" accept="audio/*,video/*">Pilih audio</label>
+  </header>
+  <p id="meta" class="muted">Belum ada file. Pilih audio dari perangkat. File tidak diunggah ke mana pun.</p>
+
+  <section class="stage" aria-label="Waveform dan penanda">
+    <div id="strip" class="strip"></div>
+    <div id="wrap" class="wrap"><canvas id="cv" role="img" aria-label="Waveform audio"></canvas></div>
+    <div class="legend">
+      <span><i class="sw"></i>Titik potong</span>
+      <span><i class="sw cue"></i>Titik lompat</span>
+    </div>
+  </section>
+
+  <div class="bar needs">
+    <div class="time" aria-live="off"><span id="cur">00:00</span> <small id="tot">/ 00:00</small></div>
+    <div class="row">
+      <button id="zOut" aria-label="Perkecil">−</button>
+      <button id="zIn" aria-label="Perbesar">+</button>
+      <button id="zFit">Semua</button>
+    </div>
+  </div>
+
+  <div class="transport needs">
+    <button id="prev" aria-label="Tanda sebelumnya"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button id="back" aria-label="Mundur 5 detik">−5d</button>
+    <button id="play" aria-label="Putar"><svg id="icoPlay" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><svg id="icoPause" viewBox="0 0 24 24" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+    <button id="fwd" aria-label="Maju 5 detik">+5d</button>
+    <button id="next" aria-label="Tanda berikutnya"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+
+  <div class="adds needs">
+    <button id="addCut" class="primary">+ Titik potong</button>
+    <button id="addCue">+ Titik lompat</button>
+  </div>
+
+  <section id="ed" hidden aria-label="Edit tanda terpilih">
+    <div class="head">
+      <strong id="edType">Titik potong</strong>
+      <button id="edDel">Hapus tanda</button>
+    </div>
+    <div class="row" style="align-items:center">
+      <label for="edTime">Waktu</label>
+      <input id="edTime" inputmode="decimal" autocomplete="off" spellcheck="false">
+      <button id="edHere">Ke posisi sekarang</button>
+      <button id="edPlay">Putar dari sini</button>
+    </div>
+    <div class="nudge">
+      <button data-d="-1">−1 d</button>
+      <button data-d="-0.1">−0,1</button>
+      <button data-d="0.1">+0,1</button>
+      <button data-d="1">+1 d</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Timeline potong</h2>
+    <p id="empty" class="muted">Belum ada titik potong. Putar audio, lalu tekan “+ Titik potong” di posisi yang diinginkan.</p>
+    <ol id="list"></ol>
+    <div class="copy">
+      <div class="seg" role="group" aria-label="Format salin">
+        <button id="fList" aria-pressed="true">Daftar</button>
+        <button id="fFfmpeg" aria-pressed="false">ffmpeg</button>
+      </div>
+      <button id="copy" class="primary grow" disabled>Salin timeline</button>
+    </div>
+  </section>
+
+  <footer>
+    <button id="reset" class="needs">Reset semua tanda</button>
+    <details>
+      <summary>Pintasan keyboard</summary>
+      <dl>
+        <dt>Spasi</dt><dd>Putar / jeda</dd>
+        <dt>M</dt><dd>Tambah titik potong</dd>
+        <dt>C</dt><dd>Tambah titik lompat</dd>
+        <dt>← →</dt><dd>Mundur / maju 5 detik (Shift: 1 detik)</dd>
+        <dt>+ −</dt><dd>Perbesar / perkecil</dd>
+        <dt>Delete</dt><dd>Hapus tanda terpilih</dd>
+      </dl>
+    </details>
+  </footer>
+</main>
+
+<audio id="audio" preload="auto" playsinline></audio>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+const audio = $('#audio'), cv = $('#cv'), ctx = cv.getContext('2d'), strip = $('#strip'), wrap = $('#wrap');
+const PAD = 28, CH = 164, WAVE_BOTTOM = 134, MID = 65, MAXH = 58;
+const S = { dur:0, peaks:null, bps:100, off:0, pps:1, minPps:1, marks:[], sel:null, stopAt:null, name:'', key:'', userAt:0, fmtMode:'list' };
+let uid = 1, objUrl = null, pending = false, segIdx = -1;
+const chipEls = new Map();
+
+/* ---------- waktu ---------- */
+const pad = n => String(n).padStart(2, '0');
+function fmt(t, tenths){
+  const T = Math.round(Math.max(0, t) * 10), ds = T % 10, sec = Math.floor(T / 10);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return (S.dur >= 3600 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s) + ((ds || tenths) ? '.' + ds : '');
+}
+function fmtH(t){
+  const T = Math.round(Math.max(0, t) * 10), ds = T % 10, sec = Math.floor(T / 10);
+  return pad(Math.floor(sec / 3600)) + ':' + pad(Math.floor(sec % 3600 / 60)) + ':' + pad(sec % 60) + (ds ? '.' + ds : '');
+}
+function parseTime(str){
+  str = String(str).trim().replace(',', '.');
+  if (!str) return NaN;
+  const p = str.split(':');
+  if (p.length > 3 || p.some(x => x === '' || isNaN(x))) return NaN;
+  return p.reduce((a, x) => a * 60 + parseFloat(x), 0);
+}
+const snap = t => Math.min(S.dur, Math.max(0, Math.round(t * 10) / 10));
+
+/* ---------- toast ---------- */
+let toastT;
+function toast(msg){
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* ---------- tampilan: konversi waktu <-> piksel ---------- */
+const xOfT = t => PAD + (t - S.off) * S.pps;
+const tOfClientX = cx => S.off + (cx - wrap.getBoundingClientRect().left - PAD) / S.pps;
+function updMin(){ S.minPps = Math.max(0.001, (wrap.clientWidth - 2 * PAD) / (S.dur || 1)); }
+const clampPps = v => Math.min(400, Math.max(S.minPps, v));
+function clampView(){
+  updMin();
+  S.pps = clampPps(S.pps);
+  const vd = (wrap.clientWidth - 2 * PAD) / S.pps;
+  S.off = Math.min(Math.max(0, S.dur - vd), Math.max(0, S.off));
+}
+function schedule(){
+  if (pending) return; pending = true;
+  requestAnimationFrame(() => { pending = false; render(); if (!audio.paused) schedule(); });
+}
+
+/* ---------- tanda ---------- */
+function save(){
+  if (!S.key) return;
+  try { localStorage.setItem(S.key, JSON.stringify(S.marks.map(m => ({ type:m.type, t:m.t })))); } catch (e) {}
+}
+function loadSaved(){
+  S.marks = [];
+  try {
+    const raw = localStorage.getItem(S.key);
+    if (raw) JSON.parse(raw).forEach(m => { if (m && (m.type === 'cut' || m.type === 'cue') && isFinite(m.t) && m.t <= S.dur) S.marks.push({ id:uid++, type:m.type, t:m.t }); });
+  } catch (e) {}
+}
+const getSel = () => S.marks.find(m => m.id === S.sel);
+function addMark(type){
+  if (!S.dur) return;
+  const t = snap(audio.currentTime);
+  if (type === 'cut' && (t <= 0.04 || t >= S.dur - 0.04)) { toast('Awal dan akhir audio sudah otomatis'); return; }
+  if (S.marks.some(m => m.type === type && Math.abs(m.t - t) < 0.05)) { toast('Sudah ada tanda di titik ini'); return; }
+  const m = { id:uid++, type, t };
+  S.marks.push(m); S.sel = m.id;
+  save(); renderSegments(); schedule();
+}
+function setMarkTime(m, t){
+  m.t = snap(t); save(); renderSegments(); schedule();
+}
+function removeMark(id){
+  S.marks = S.marks.filter(m => m.id !== id);
+  if (S.sel === id) S.sel = null;
+  save(); renderSegments(); schedule();
+}
+function select(id){ S.sel = id; schedule(); }
+
+/* ---------- segmen ---------- */
+const cutTimes = () => [...new Set(S.marks.filter(m => m.type === 'cut').map(m => m.t))]
+  .sort((a, b) => a - b).filter(t => t > 0.04 && t < S.dur - 0.04);
+function segs(){
+  const c = cutTimes(); if (!c.length) return [];
+  const pts = [0, ...c, S.dur], out = [];
+  for (let i = 0; i < pts.length - 1; i++) if (pts[i + 1] - pts[i] >= 0.05) out.push({ a:pts[i], b:pts[i + 1] });
+  return out;
+}
+function renderSegments(){
+  const sg = segs(), list = $('#list');
+  list.textContent = '';
+  sg.forEach((s, i) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.dataset.i = i;
+    const l = document.createElement('span'); l.textContent = (i + 1) + '. ' + fmt(s.a) + ' - ' + fmt(s.b);
+    const d = document.createElement('span'); d.className = 'dur'; d.textContent = 'durasi ' + fmt(s.b - s.a);
+    b.append(l, d); li.appendChild(b); list.appendChild(li);
+  });
+  $('#empty').hidden = sg.length > 0;
+  $('#copy').disabled = !sg.length;
+  segIdx = -2;
+}
+function playSegment(i){
+  const s = segs()[i]; if (!s) return;
+  audio.currentTime = s.a; S.stopAt = s.b;
+  audio.play().catch(() => {});
+  S.userAt = 0;
+  const vd = (wrap.clientWidth - 2 * PAD) / S.pps;
+  if (s.a < S.off || s.a > S.off + vd) { S.off = Math.max(0, s.a - vd * 0.1); }
+  schedule();
+}
+
+/* ---------- salin ---------- */
+function buildText(){
+  const sg = segs(); if (!sg.length) return '';
+  if (S.fmtMode === 'list') return sg.map((s, i) => (i + 1) + '. ' + fmt(s.a) + ' - ' + fmt(s.b)).join('\n');
+  const ext = (S.name.match(/\.[^.]+$/) || ['.mp3'])[0], base = S.name.replace(/\.[^.]+$/, '');
+  const q = x => '"' + x.replace(/"/g, '\\"') + '"';
+  return sg.map((s, i) =>
+    'ffmpeg -i ' + q(S.name) + ' -ss ' + fmtH(s.a) + (i === sg.length - 1 ? '' : ' -to ' + fmtH(s.b)) + ' -c copy ' + q(base + '_' + (i + 1) + ext)
+  ).join('\n');
+}
+async function copyText(txt){
+  try { await navigator.clipboard.writeText(txt); return true; }
+  catch (e) {
+    const ta = document.createElement('textarea');
+    ta.value = txt; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove(); return ok;
+  }
+}
+
+/* ---------- render ---------- */
+function makeChip(m){
+  const el = document.createElement('div');
+  el.className = 'chip ' + m.type; el.setAttribute('role', 'button');
+  let drag = null;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    drag = { x:e.clientX, moved:false }; select(m.id);
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    if (Math.abs(e.clientX - drag.x) > 4) drag.moved = true;
+    if (drag.moved) { S.userAt = performance.now(); m.t = snap(tOfClientX(e.clientX)); renderSegments(); schedule(); }
+  });
+  const end = e => {
+    if (!drag) return;
+    if (!drag.moved && e.type === 'pointerup') seekUser(m.t);
+    if (drag.moved) save();
+    drag = null;
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  return el;
+}
+function syncChips(cw){
+  const ids = new Set(S.marks.map(m => m.id));
+  for (const [id, el] of chipEls) if (!ids.has(id)) { el.remove(); chipEls.delete(id); }
+  for (const m of S.marks) {
+    let el = chipEls.get(m.id);
+    if (!el) { el = makeChip(m); chipEls.set(m.id, el); strip.appendChild(el); }
+    const x = xOfT(m.t);
+    el.style.display = (x < -40 || x > cw + 40) ? 'none' : '';
+    el.style.left = x + 'px';
+    el.textContent = fmt(m.t);
+    el.classList.toggle('sel', m.id === S.sel);
+  }
+}
+function render(){
+  const cw = wrap.clientWidth; if (!cw) return;
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(cw * dpr) || cv.height !== Math.round(CH * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(CH * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cw, CH);
+  const cs = getComputedStyle(document.documentElement);
+  const ink = cs.getPropertyValue('--ink').trim(), muted = cs.getPropertyValue('--muted').trim(),
+        line = cs.getPropertyValue('--line').trim(), cut = cs.getPropertyValue('--cut').trim();
+  if (!S.dur) {
+    ctx.fillStyle = muted; ctx.font = '14px system-ui,sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('Pilih audio untuk mulai', cw / 2, MID + 5); return;
+  }
+  // stop otomatis di akhir segmen
+  if (S.stopAt != null && audio.currentTime >= S.stopAt) { audio.pause(); audio.currentTime = S.stopAt; S.stopAt = null; }
+  let cur = audio.currentTime;
+  clampView();
+  if (!audio.paused && performance.now() - S.userAt > 2500) {
+    const vd = (cw - 2 * PAD) / S.pps;
+    if (cur < S.off || cur > S.off + vd * 0.92) { S.off = Math.max(0, cur - vd * 0.1); clampView(); }
+  }
+  const phx = xOfT(cur);
+
+  // waveform
+  ctx.save(); ctx.beginPath(); ctx.rect(PAD, 0, cw - 2 * PAD, WAVE_BOTTOM); ctx.clip();
+  for (let x = PAD; x < cw - PAD; x += 3) {
+    const tA = S.off + (x - PAD) / S.pps; if (tA >= S.dur) break;
+    let v = 0.02;
+    if (S.peaks) {
+      const i0 = Math.max(0, Math.floor(tA * S.bps));
+      const i1 = Math.min(S.peaks.length - 1, Math.max(i0, Math.ceil((tA + 3 / S.pps) * S.bps) - 1));
+      let m = 0; for (let i = i0; i <= i1; i++) if (S.peaks[i] > m) m = S.peaks[i];
+      v = Math.max(0.02, Math.pow(m, 0.7));
+    }
+    const h = Math.max(2, v * MAXH * 2);
+    ctx.fillStyle = x < phx ? ink : muted;
+    ctx.fillRect(x, MID - h / 2, 2, h);
+  }
+  ctx.restore();
+
+  // penggaris waktu
+  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  const step = steps.find(s => s * S.pps >= 64) || 3600;
+  ctx.strokeStyle = line; ctx.fillStyle = muted; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(PAD, WAVE_BOTTOM + 0.5); ctx.lineTo(cw - PAD, WAVE_BOTTOM + 0.5); ctx.stroke();
+  const tEnd = Math.min(S.dur, S.off + (cw - 2 * PAD) / S.pps);
+  for (let k = Math.ceil(S.off / step - 1e-9); k * step <= tEnd + 1e-9; k++) {
+    const x = Math.round(xOfT(k * step)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, WAVE_BOTTOM); ctx.lineTo(x, WAVE_BOTTOM + 6); ctx.stroke();
+    ctx.fillText(fmt(k * step, step < 1), x, WAVE_BOTTOM + 20);
+  }
+
+  // tanda
+  for (const m of S.marks) {
+    const x = xOfT(m.t); if (x < -4 || x > cw + 4) continue;
+    ctx.lineWidth = m.id === S.sel ? 3 : 2;
+    ctx.strokeStyle = m.type === 'cut' ? cut : ink;
+    ctx.setLineDash(m.type === 'cut' ? [] : [5, 4]);
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WAVE_BOTTOM); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // playhead
+  if (phx >= PAD - 2 && phx <= cw - PAD + 2) {
+    ctx.fillStyle = ink; ctx.fillRect(phx - 1.5, 8, 3, WAVE_BOTTOM - 8);
+    ctx.beginPath(); ctx.moveTo(phx - 6, 0); ctx.lineTo(phx + 6, 0); ctx.lineTo(phx, 9); ctx.closePath(); ctx.fill();
+  }
+
+  syncChips(cw);
+
+  // teks waktu
+  $('#cur').textContent = fmt(cur, true);
+  $('#tot').textContent = '/ ' + fmt(S.dur);
+  // ikon putar
+  const playing = !audio.paused;
+  $('#icoPlay').hidden = playing; $('#icoPause').hidden = !playing;
+  $('#play').setAttribute('aria-label', playing ? 'Jeda' : 'Putar');
+  // editor
+  const m = getSel(), ed = $('#ed');
+  ed.hidden = !m;
+  if (m) {
+    $('#edType').textContent = m.type === 'cut' ? 'Titik potong' : 'Titik lompat';
+    if (document.activeElement !== $('#edTime')) $('#edTime').value = fmt(m.t, true);
+  }
+  // segmen aktif
+  const sg = segs(); let idx = -1;
+  sg.forEach((s, i) => { if (cur >= s.a && cur < s.b) idx = i; });
+  if (idx !== segIdx) {
+    segIdx = idx;
+    document.querySelectorAll('#list button').forEach(b => b.classList.toggle('on', +b.dataset.i === idx));
+  }
+}
+
+/* ---------- pemutaran ---------- */
+function seekUser(t){ S.stopAt = null; audio.currentTime = Math.min(Math.max(0, t), S.dur); schedule(); }
+function togglePlay(){
+  if (!S.dur) return;
+  if (audio.paused) { S.stopAt = null; audio.play().catch(() => toast('Tidak bisa memutar file ini')); } else audio.pause();
+  schedule();
+}
+function jump(dir){
+  const pts = [...new Set([0, S.dur, ...S.marks.map(m => m.t)])].sort((a, b) => a - b), c = audio.currentTime;
+  const t = dir < 0 ? [...pts].reverse().find(p => p < c - 0.5) : pts.find(p => p > c + 0.05);
+  seekUser(t == null ? (dir < 0 ? 0 : S.dur) : t);
+}
+function zoomBy(f){
+  updMin();
+  const cur = audio.currentTime, vd = (wrap.clientWidth - 2 * PAD) / S.pps;
+  const anchor = (cur >= S.off && cur <= S.off + vd) ? cur : S.off + vd / 2;
+  const rel = xOfT(anchor) - PAD;
+  S.pps = clampPps(S.pps * f); S.off = anchor - rel / S.pps; S.userAt = performance.now(); schedule();
+}
+
+/* ---------- gestur di waveform ---------- */
+const ptrs = new Map(); let g = null;
+cv.addEventListener('pointerdown', e => {
+  if (!S.dur) return;
+  cv.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, e.clientX);
+  if (ptrs.size === 1) g = { mode:'tap', x0:e.clientX, off0:S.off, moved:false };
+  else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    g = { mode:'pinch', d0:Math.abs(a - b) || 1, pps0:S.pps, anchor:tOfClientX((a + b) / 2) };
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId) || !g) return;
+  ptrs.set(e.pointerId, e.clientX);
+  if (g.mode === 'tap') {
+    const dx = e.clientX - g.x0;
+    if (Math.abs(dx) > 6) g.moved = true;
+    if (g.moved) { S.off = g.off0 - dx / S.pps; S.userAt = performance.now(); clampView(); schedule(); }
+  } else if (g.mode === 'pinch' && ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()], mid = (a + b) / 2;
+    updMin(); S.pps = clampPps(g.pps0 * Math.abs(a - b) / g.d0);
+    S.off = g.anchor - (mid - wrap.getBoundingClientRect().left - PAD) / S.pps;
+    S.userAt = performance.now(); clampView(); schedule();
+  }
+});
+const endPtr = e => {
+  if (!ptrs.has(e.pointerId)) return;
+  if (g && g.mode === 'tap' && !g.moved && e.type === 'pointerup') { S.sel = null; seekUser(tOfClientX(e.clientX)); }
+  ptrs.delete(e.pointerId);
+  g = ptrs.size === 0 ? null : { mode:'none' };
+};
+cv.addEventListener('pointerup', endPtr);
+cv.addEventListener('pointercancel', endPtr);
+cv.addEventListener('wheel', e => {
+  if (!S.dur) return; e.preventDefault(); S.userAt = performance.now();
+  if (e.ctrlKey || e.metaKey) {
+    updMin();
+    const t = tOfClientX(e.clientX), rel = e.clientX - wrap.getBoundingClientRect().left - PAD;
+    S.pps = clampPps(S.pps * Math.exp(-e.deltaY * 0.01)); S.off = t - rel / S.pps;
+  } else S.off += (e.deltaX || e.deltaY) / S.pps;
+  clampView(); schedule();
+}, { passive:false });
+
+/* ---------- muat file ---------- */
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  audio.pause(); if (objUrl) URL.revokeObjectURL(objUrl);
+  objUrl = URL.createObjectURL(f);
+  S.dur = 0; S.peaks = null; S.marks = []; S.sel = null; S.stopAt = null; S.name = f.name; S.off = 0;
+  document.body.removeAttribute('data-ready');
+  $('#meta').textContent = 'Membaca ' + f.name + '…';
+  renderSegments(); schedule();
+  audio.src = objUrl;
+  await new Promise(res => { audio.onloadedmetadata = res; audio.onerror = res; });
+  if (!isFinite(audio.duration) || !audio.duration) { $('#meta').textContent = 'File tidak bisa dibaca sebagai audio.'; return; }
+  S.dur = audio.duration;
+  S.key = 'ptm:' + f.name + ':' + f.size;
+  loadSaved();
+  S.pps = 0; updMin(); S.pps = S.minPps; S.off = 0;
+  document.body.dataset.ready = '1';
+  const base = f.name + ' — durasi ' + fmt(S.dur);
+  $('#meta').textContent = base + '. Membaca gelombang…';
+  renderSegments(); schedule();
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    const ab = await f.arrayBuffer();
+    const buf = await new Promise((res, rej) => ac.decodeAudioData(ab, res, rej));
+    ac.close && ac.close();
+    computePeaks(buf);
+    $('#meta').textContent = base;
+  } catch (err) {
+    $('#meta').textContent = base + '. Gelombang tidak tersedia (file terlalu besar atau format tidak didukung), tanda tetap bisa dipakai.';
+  }
+  schedule();
+});
+function computePeaks(buf){
+  const bs = Math.max(1, Math.floor(buf.sampleRate / 100)), n = Math.ceil(buf.length / bs), p = new Float32Array(n);
+  let mx = 0.0001;
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) {
+      let m = p[i]; const s = i * bs, e = Math.min(buf.length, s + bs);
+      for (let j = s; j < e; j++) { const v = d[j] < 0 ? -d[j] : d[j]; if (v > m) m = v; }
+      p[i] = m; if (m > mx) mx = m;
+    }
+  }
+  for (let i = 0; i < n; i++) p[i] /= mx;
+  S.peaks = p; S.bps = buf.sampleRate / bs;
+}
+
+/* ---------- tombol ---------- */
+$('#play').onclick = togglePlay;
+$('#prev').onclick = () => jump(-1);
+$('#next').onclick = () => jump(1);
+$('#back').onclick = () => seekUser(audio.currentTime - 5);
+$('#fwd').onclick = () => seekUser(audio.currentTime + 5);
+$('#addCut').onclick = () => addMark('cut');
+$('#addCue').onclick = () => addMark('cue');
+$('#zIn').onclick = () => zoomBy(1.6);
+$('#zOut').onclick = () => zoomBy(1 / 1.6);
+$('#zFit').onclick = () => { updMin(); S.pps = S.minPps; S.off = 0; schedule(); };
+$('#reset').onclick = () => {
+  if (!S.marks.length) { toast('Belum ada tanda'); return; }
+  if (confirm('Hapus semua titik potong dan titik lompat?')) { S.marks = []; S.sel = null; save(); renderSegments(); schedule(); }
+};
+$('#edDel').onclick = () => { const m = getSel(); if (m) removeMark(m.id); };
+$('#edHere').onclick = () => { const m = getSel(); if (m) setMarkTime(m, audio.currentTime); };
+$('#edPlay').onclick = () => { const m = getSel(); if (m) { seekUser(m.t); audio.play().catch(() => {}); schedule(); } };
+document.querySelectorAll('.nudge button').forEach(b => b.onclick = () => { const m = getSel(); if (m) setMarkTime(m, m.t + parseFloat(b.dataset.d)); });
+$('#edTime').addEventListener('change', e => {
+  const m = getSel(); if (!m) return;
+  const t = parseTime(e.target.value);
+  if (isNaN(t)) { toast('Format waktu: mm:ss atau mm:ss.d'); e.target.value = fmt(m.t, true); return; }
+  setMarkTime(m, t); e.target.value = fmt(m.t, true);
+});
+$('#edTime').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
+$('#list').addEventListener('click', e => { const b = e.target.closest('button'); if (b) playSegment(+b.dataset.i); });
+function setFmt(mode){
+  S.fmtMode = mode;
+  $('#fList').setAttribute('aria-pressed', mode === 'list'); $('#fFfmpeg').setAttribute('aria-pressed', mode === 'ffmpeg');
+}
+$('#fList').onclick = () => setFmt('list');
+$('#fFfmpeg').onclick = () => setFmt('ffmpeg');
+$('#copy').onclick = async () => {
+  const txt = buildText(); if (!txt) return;
+  toast(await copyText(txt) ? 'Timeline tersalin' : 'Gagal menyalin, coba lagi');
+};
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.ctrlKey || e.metaKey || e.altKey || !S.dur) return;
+  const k = e.key;
+  if (k === ' ' && tag !== 'BUTTON') { e.preventDefault(); togglePlay(); }
+  else if (k === 'm' || k === 'M') addMark('cut');
+  else if (k === 'c' || k === 'C') addMark('cue');
+  else if (k === 'ArrowLeft') { e.preventDefault(); seekUser(audio.currentTime - (e.shiftKey ? 1 : 5)); }
+  else if (k === 'ArrowRight') { e.preventDefault(); seekUser(audio.currentTime + (e.shiftKey ? 1 : 5)); }
+  else if (k === '+' || k === '=') zoomBy(1.6);
+  else if (k === '-') zoomBy(1 / 1.6);
+  else if (k === 'Delete' || k === 'Backspace') { const m = getSel(); if (m) removeMark(m.id); }
+});
+
+['play', 'pause', 'seeked', 'timeupdate', 'ended'].forEach(ev => audio.addEventListener(ev, schedule));
+new ResizeObserver(schedule).observe(wrap);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', schedule);
+schedule();
+})();
+</script>
+</body>
+</html>
